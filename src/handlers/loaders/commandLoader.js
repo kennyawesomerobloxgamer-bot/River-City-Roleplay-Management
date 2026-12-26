@@ -4,7 +4,6 @@ import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { Collection } from 'discord.js';
 import { logger } from '../../utils/logger.js';
-import botConfig from '../../config/bot.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,7 +11,10 @@ const __dirname = path.dirname(__filename);
 const MAX_COMMANDS = 100;
 const COMMAND_COUNT_WARN_THRESHOLD = 90;
 
-// Get all subcommands for logging.
+// ========================================
+// SUBCOMMAND INFORMATION
+// ========================================
+
 function getSubcommandInfo(commandData) {
     const subcommands = [];
 
@@ -35,7 +37,10 @@ function getSubcommandInfo(commandData) {
     return subcommands;
 }
 
-// Recursively find command files.
+// ========================================
+// FIND COMMAND FILES
+// ========================================
+
 async function getAllFiles(directory, fileList = []) {
     const files = await fs.readdir(directory, {
         withFileTypes: true,
@@ -45,9 +50,7 @@ async function getAllFiles(directory, fileList = []) {
         const filePath = path.join(directory, file.name);
 
         if (file.isDirectory()) {
-            if (file.name === 'modules') {
-                continue;
-            }
+            if (file.name === 'modules') continue;
 
             await getAllFiles(filePath, fileList);
         } else if (file.name.endsWith('.js')) {
@@ -58,7 +61,10 @@ async function getAllFiles(directory, fileList = []) {
     return fileList;
 }
 
-// Load all commands.
+// ========================================
+// LOAD COMMANDS
+// ========================================
+
 export async function loadCommands(client) {
     client.commands = new Collection();
 
@@ -69,43 +75,34 @@ export async function loadCommands(client) {
 
     const commandFiles = await getAllFiles(commandsPath);
 
-    logger.info(
-        `Found ${commandFiles.length} command files to load`
-    );
+    logger.info(`Found ${commandFiles.length} command files`);
 
     for (const filePath of commandFiles) {
         const normalizedPath = filePath.replace(/\\/g, '/');
 
         try {
             const moduleUrl = pathToFileURL(filePath).href;
+            const imported = await import(moduleUrl);
 
-            const commandModule = await import(moduleUrl);
-            const command =
-                commandModule.default || commandModule;
+            const command = imported.default || imported;
 
             if (
                 !command.data ||
                 typeof command.execute !== 'function'
             ) {
-                logger.warn(
-                    `Invalid command file: ${normalizedPath}`
-                );
+                logger.warn(`Invalid command: ${normalizedPath}`);
                 continue;
             }
 
             const commandName = command.data.name;
 
             if (!commandName) {
-                logger.warn(
-                    `Command has no name: ${normalizedPath}`
-                );
+                logger.warn(`Command has no name: ${normalizedPath}`);
                 continue;
             }
 
             if (client.commands.has(commandName)) {
-                logger.warn(
-                    `Duplicate command /${commandName} skipped: ${normalizedPath}`
-                );
+                logger.warn(`Duplicate command /${commandName} skipped`);
                 continue;
             }
 
@@ -117,38 +114,34 @@ export async function loadCommands(client) {
 
             client.commands.set(commandName, command);
 
+            logger.info(`Loaded command: /${commandName}`);
+
             const subcommands = getSubcommandInfo(
                 command.data.toJSON()
             );
 
-            logger.info(
-                `Loaded command: /${commandName} from ${normalizedPath}`
-            );
-
-            if (subcommands.length > 0) {
+            if (subcommands.length) {
                 logger.info(
                     `Subcommands: ${subcommands.join(', ')}`
                 );
             }
         } catch (error) {
-            logger.error(
-                `FAILED TO LOAD COMMAND: ${normalizedPath}`
-            );
-
-            logger.error(
-                error.stack || error.message || String(error)
-            );
+            logger.error(`FAILED TO LOAD: ${normalizedPath}`);
+            logger.error(error.stack || error.message);
         }
     }
 
     logger.info(
-        `Successfully loaded ${client.commands.size} unique commands`
+        `Successfully loaded ${client.commands.size} commands`
     );
 
     return client.commands;
 }
 
-// Prepare commands for Discord.
+// ========================================
+// PREPARE COMMANDS
+// ========================================
+
 function collectCommandPayloads(client) {
     const commands = [];
     let totalSubcommands = 0;
@@ -158,9 +151,7 @@ function collectCommandPayloads(client) {
             !command.data ||
             typeof command.data.toJSON !== 'function'
         ) {
-            logger.warn(
-                'Skipping command with invalid data.'
-            );
+            logger.warn('Skipping invalid command data');
             continue;
         }
 
@@ -179,31 +170,31 @@ function collectCommandPayloads(client) {
     };
 }
 
-// Validate command names and descriptions.
+// ========================================
+// VALIDATE COMMANDS
+// ========================================
+
 function validateCommands(commands) {
     const errors = [];
 
     for (const command of commands) {
-        if (!command.name || command.name.length > 32) {
-            errors.push(
-                `Invalid command name: ${command.name}`
-            );
+        if (
+            !command.name ||
+            command.name.length > 32
+        ) {
+            errors.push(`Invalid command name: ${command.name}`);
         }
 
         if (
             !command.description ||
             command.description.length > 100
         ) {
-            errors.push(
-                `Invalid description for /${command.name}`
-            );
+            errors.push(`Invalid description: /${command.name}`);
         }
 
         for (const option of command.options ?? []) {
             if (option.name?.length > 32) {
-                errors.push(
-                    `Invalid option name in /${command.name}`
-                );
+                errors.push(`Invalid option in /${command.name}`);
             }
 
             if (option.description?.length > 100) {
@@ -215,7 +206,7 @@ function validateCommands(commands) {
             for (const subOption of option.options ?? []) {
                 if (subOption.name?.length > 32) {
                     errors.push(
-                        `Invalid subcommand name in /${command.name}`
+                        `Invalid subcommand in /${command.name}`
                     );
                 }
 
@@ -228,77 +219,100 @@ function validateCommands(commands) {
         }
     }
 
-    if (errors.length > 0) {
-        for (const error of errors) {
-            logger.error(error);
-        }
+    if (errors.length) {
+        errors.forEach(error => logger.error(error));
 
         throw new Error(
-            `Command validation failed with ${errors.length} errors`
+            `Command validation failed: ${errors.length} errors`
         );
     }
 }
 
-// Never silently truncate commands.
-function prepareCommandsForRegistration(commands) {
+// ========================================
+// CHECK COMMAND LIMIT
+// ========================================
+
+function prepareCommands(commands) {
     if (commands.length >= COMMAND_COUNT_WARN_THRESHOLD) {
         logger.warn(
-            `Command count (${commands.length}) is near Discord's ${MAX_COMMANDS} command limit`
+            `You have ${commands.length} commands. Discord's limit is ${MAX_COMMANDS}.`
         );
     }
 
     if (commands.length > MAX_COMMANDS) {
         throw new Error(
-            `You have ${commands.length} top-level commands. Discord allows a maximum of ${MAX_COMMANDS}. Remove unnecessary commands before registration.`
+            `Too many commands: ${commands.length}/${MAX_COMMANDS}`
         );
     }
 
     return commands;
 }
 
-// Register global slash commands.
-async function registerGlobalCommands(
-    client,
-    clientId,
-    commands
-) {
+// ========================================
+// VERIFY DISCORD APPLICATION
+// ========================================
+
+function verifyApplication(client, clientId) {
+    if (!client.user) {
+        throw new Error(
+            'Discord client is not logged in. Cannot register commands.'
+        );
+    }
+
     if (!clientId) {
         throw new Error(
-            'CLIENT_ID is required for slash command registration'
+            'CLIENT_ID is missing from application configuration.'
         );
     }
 
-    if (!client.rest) {
+    if (!/^\d{17,20}$/.test(String(clientId))) {
         throw new Error(
-            'Discord REST client is unavailable'
+            `CLIENT_ID is invalid: ${clientId}`
         );
     }
 
-    logger.info('Validating commands...');
+    const loggedInBotId = client.user.id;
+
+    logger.info(`Configured CLIENT_ID: ${clientId}`);
+    logger.info(`Logged-in Discord bot ID: ${loggedInBotId}`);
+
+    if (String(clientId) !== String(loggedInBotId)) {
+        throw new Error(
+            [
+                'DISCORD APPLICATION ID MISMATCH!',
+                `CLIENT_ID is ${clientId}`,
+                `The logged-in bot ID is ${loggedInBotId}`,
+                'Your Railway CLIENT_ID and DISCORD_TOKEN must belong to the same Discord application.',
+                'Update CLIENT_ID or DISCORD_TOKEN in Railway Variables.'
+            ].join(' ')
+        );
+    }
+
+    logger.info('Discord application ID verified successfully.');
+}
+
+// ========================================
+// REGISTER GLOBAL COMMANDS
+// ========================================
+
+async function registerGlobalCommands(client, clientId, commands) {
+    if (!client.rest) {
+        throw new Error('Discord REST client is unavailable.');
+    }
+
+    verifyApplication(client, clientId);
+
+    logger.info('Validating slash commands...');
 
     validateCommands(commands);
 
-    const commandsToRegister =
-        prepareCommandsForRegistration(commands);
-
-    if (botConfig.commands?.deleteCommands) {
-        logger.info(
-            'Clearing existing global commands...'
-        );
-
-        await client.rest.put(
-            `/applications/${clientId}/commands`,
-            {
-                body: [],
-            }
-        );
-    }
+    const commandsToRegister = prepareCommands(commands);
 
     logger.info(
-        `Registering ${commandsToRegister.length} global commands...`
+        `Registering ${commandsToRegister.length} global slash commands...`
     );
 
-    await client.rest.put(
+    const result = await client.rest.put(
         `/applications/${clientId}/commands`,
         {
             body: commandsToRegister,
@@ -306,20 +320,20 @@ async function registerGlobalCommands(
     );
 
     logger.info(
-        `Successfully registered ${commandsToRegister.length} global commands`
+        `Discord accepted ${result.length} global slash commands.`
     );
 
-    logger.info(
-        'Global slash command registration complete.'
-    );
+    logger.info('Global slash command registration successful.');
+
+    return result;
 }
 
-// Public registration function.
-export async function registerCommands(
-    client,
-    options = {}
-) {
-    const { clientId = null } = options;
+// ========================================
+// PUBLIC REGISTRATION FUNCTION
+// ========================================
+
+export async function registerCommands(client, options = {}) {
+    const clientId = options.clientId;
 
     try {
         const {
@@ -327,39 +341,35 @@ export async function registerCommands(
             totalSubcommands,
         } = collectCommandPayloads(client);
 
-        logger.info(
-            `Top-level commands: ${commands.length}`
-        );
-
-        logger.info(
-            `Total subcommands: ${totalSubcommands}`
-        );
+        logger.info(`Top-level commands: ${commands.length}`);
+        logger.info(`Total subcommands: ${totalSubcommands}`);
 
         await registerGlobalCommands(
             client,
             clientId,
             commands
         );
+
+        return true;
     } catch (error) {
-        logger.error(
-            `COMMAND REGISTRATION FAILED: ${error.stack || error.message}`
-        );
+        logger.error('SLASH COMMAND REGISTRATION FAILED!');
+        logger.error(error.stack || error.message);
 
         throw error;
     }
 }
 
-// Reload an individual command.
-export async function reloadCommand(
-    client,
-    commandName
-) {
+// ========================================
+// RELOAD INDIVIDUAL COMMAND
+// ========================================
+
+export async function reloadCommand(client, commandName) {
     const command = client.commands.get(commandName);
 
     if (!command) {
         return {
             success: false,
-            message: `Command "${commandName}" not found`,
+            message: `Command "${commandName}" not found.`,
         };
     }
 
@@ -375,33 +385,25 @@ export async function reloadCommand(
 
         const imported = await import(moduleUrl.href);
 
-        const newCommand =
-            imported.default || imported;
+        const newCommand = imported.default || imported;
 
         if (
             !newCommand.data ||
             typeof newCommand.execute !== 'function'
         ) {
-            throw new Error(
-                'Reloaded file is not a valid command'
-            );
+            throw new Error('Reloaded command is invalid.');
         }
 
         newCommand.filePath = command.filePath;
         newCommand.category = command.category;
 
-        client.commands.set(
-            commandName,
-            newCommand
-        );
+        client.commands.set(commandName, newCommand);
 
-        logger.info(
-            `Reloaded command: ${commandName}`
-        );
+        logger.info(`Reloaded command: ${commandName}`);
 
         return {
             success: true,
-            message: `Successfully reloaded command "${commandName}"`,
+            message: `Successfully reloaded /${commandName}.`,
         };
     } catch (error) {
         logger.error(
@@ -410,7 +412,7 @@ export async function reloadCommand(
 
         return {
             success: false,
-            message: `Error reloading command: ${error.message}`,
+            message: error.message,
         };
     }
 }
