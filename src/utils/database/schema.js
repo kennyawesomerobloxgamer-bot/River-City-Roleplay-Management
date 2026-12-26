@@ -1,9 +1,10 @@
+
 /**
  * Single source of truth for the PostgreSQL schema.
  *
  * Both the runtime auto-create path (src/utils/postgresDatabase.js) and the
- * standalone migration script (scripts/migrate.js) build the database from these
- * definitions, so the schema can never diverge between them.
+ * standalone migration script (scripts/migrate.js) build the database from
+ * these definitions.
  */
 
 import { pgConfig } from '../../config/database/postgres.js';
@@ -173,6 +174,43 @@ export const tableStatements = [
         expires_at TIMESTAMP,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
+
+    // ==========================================
+    // RCRP STAFF INFRACTIONS
+    // ==========================================
+
+    `CREATE TABLE IF NOT EXISTS rcrp_staff_infractions (
+        id BIGSERIAL PRIMARY KEY,
+        guild_id VARCHAR(20) NOT NULL,
+        staff_id VARCHAR(20) NOT NULL,
+        issued_by VARCHAR(20) NOT NULL,
+        infraction_type VARCHAR(30) NOT NULL,
+        reason TEXT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'active',
+        removed_by VARCHAR(20),
+        removed_reason TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        removed_at TIMESTAMP
+    )`,
+
+    // ==========================================
+    // RCRP STAFF PROMOTIONS
+    // ==========================================
+
+    `CREATE TABLE IF NOT EXISTS rcrp_staff_promotions (
+        id BIGSERIAL PRIMARY KEY,
+        guild_id VARCHAR(20) NOT NULL,
+        staff_id VARCHAR(20) NOT NULL,
+        issued_by VARCHAR(20) NOT NULL,
+        old_rank VARCHAR(100),
+        new_rank VARCHAR(100) NOT NULL,
+        reason TEXT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'active',
+        removed_by VARCHAR(20),
+        removed_reason TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        removed_at TIMESTAMP
+    )`,
 ];
 
 export const indexStatements = [
@@ -194,6 +232,18 @@ export const indexStatements = [
     `CREATE INDEX IF NOT EXISTS idx_verification_audit_created_at ON ${t.verification_audit}(created_at)`,
     `CREATE INDEX IF NOT EXISTS idx_temp_data_expires_at ON ${t.temp_data}(expires_at)`,
     `CREATE INDEX IF NOT EXISTS idx_cache_data_expires_at ON ${t.cache_data}(expires_at)`,
+
+    // Staff infraction indexes
+    `CREATE INDEX IF NOT EXISTS idx_staff_infractions_guild_staff
+        ON rcrp_staff_infractions(guild_id, staff_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_staff_infractions_created
+        ON rcrp_staff_infractions(created_at)`,
+
+    // Staff promotion indexes
+    `CREATE INDEX IF NOT EXISTS idx_staff_promotions_guild_staff
+        ON rcrp_staff_promotions(guild_id, staff_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_staff_promotions_created
+        ON rcrp_staff_promotions(created_at)`,
 ];
 
 export const UPDATE_TIMESTAMP_FUNCTION = `
@@ -208,7 +258,6 @@ export const UPDATE_TIMESTAMP_FUNCTION = `
 
 /**
  * Tables that carry an updated_at column maintained by the shared trigger.
- * `name` is the trigger identifier, `table` is the concrete table name.
  */
 export const triggerDefinitions = [
     { name: 'update_guilds_updated_at', table: t.guilds },
