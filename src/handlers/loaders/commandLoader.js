@@ -177,46 +177,66 @@ function collectCommandPayloads(client) {
 function validateCommands(commands) {
     const errors = [];
 
+    function validateOptions(options, commandName, location = '') {
+        let optionalFound = false;
+
+        for (const option of options ?? []) {
+            const optionLocation = location
+                ? `${location} > ${option.name}`
+                : option.name;
+
+            if (option.name?.length > 32) {
+                errors.push(
+                    `Invalid option name: /${commandName} > ${optionLocation}`
+                );
+            }
+
+            if (option.description?.length > 100) {
+                errors.push(
+                    `Invalid option description: /${commandName} > ${optionLocation}`
+                );
+            }
+
+            if (option.options) {
+                validateOptions(
+                    option.options,
+                    commandName,
+                    optionLocation
+                );
+            }
+
+            if (option.required === false) {
+                optionalFound = true;
+            }
+
+            if (option.required === true && optionalFound) {
+                errors.push(
+                    `INVALID OPTION ORDER: /${commandName} > ${optionLocation}. Required option "${option.name}" appears after an optional option.`
+                );
+            }
+        }
+    }
+
     for (const command of commands) {
-        if (
-            !command.name ||
-            command.name.length > 32
-        ) {
-            errors.push(`Invalid command name: ${command.name}`);
+        if (!command.name || command.name.length > 32) {
+            errors.push(
+                `Invalid command name: ${command.name}`
+            );
         }
 
         if (
             !command.description ||
             command.description.length > 100
         ) {
-            errors.push(`Invalid description: /${command.name}`);
+            errors.push(
+                `Invalid description: /${command.name}`
+            );
         }
 
-        for (const option of command.options ?? []) {
-            if (option.name?.length > 32) {
-                errors.push(`Invalid option in /${command.name}`);
-            }
-
-            if (option.description?.length > 100) {
-                errors.push(
-                    `Invalid option description in /${command.name}`
-                );
-            }
-
-            for (const subOption of option.options ?? []) {
-                if (subOption.name?.length > 32) {
-                    errors.push(
-                        `Invalid subcommand in /${command.name}`
-                    );
-                }
-
-                if (subOption.description?.length > 100) {
-                    errors.push(
-                        `Invalid subcommand description in /${command.name}`
-                    );
-                }
-            }
-        }
+        validateOptions(
+            command.options,
+            command.name
+        );
     }
 
     if (errors.length) {
@@ -226,6 +246,8 @@ function validateCommands(commands) {
             `Command validation failed: ${errors.length} errors`
         );
     }
+
+    logger.info('All slash command validations passed.');
 }
 
 // ========================================
@@ -274,7 +296,7 @@ function verifyApplication(client, clientId) {
     const loggedInBotId = client.user.id;
 
     logger.info(`Configured CLIENT_ID: ${clientId}`);
-    logger.info(`Logged-in Discord bot ID: ${loggedInBotId}`);
+    logger.info(`Logged-in bot ID: ${loggedInBotId}`);
 
     if (String(clientId) !== String(loggedInBotId)) {
         throw new Error(
@@ -323,7 +345,9 @@ async function registerGlobalCommands(client, clientId, commands) {
         `Discord accepted ${result.length} global slash commands.`
     );
 
-    logger.info('Global slash command registration successful.');
+    logger.info(
+        'Global slash command registration successful.'
+    );
 
     return result;
 }
